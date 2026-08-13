@@ -1,0 +1,47 @@
+# Lives in the PUBLIC repo (copy to .github/workflows/forward.yml there).
+#
+# Deliberately does nothing but forward: this file is world-readable, so it
+# holds no prompts, no logic, and nothing beyond the dispatch target (the
+# bot repo, where triage runs). Requires two Actions secrets in the public
+# repo:
+#   APP_ID, APP_PRIVATE_KEY  — the same GitHub App the bot repo uses.
+# And two Actions variables:
+#   BOT_REPO                 — e.g. acme/command-gh
+#   BOT_REPO_NAME            — bare repo name for the token scope
+name: forward
+on:
+  issues:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  forward:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mint App token for the bot repo
+        id: token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.BOT_REPO_NAME }}
+
+      - name: Dispatch to bot repo
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          BOT_REPO: ${{ vars.BOT_REPO }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+        run: |
+          jq -n \
+            --arg kind public-issue \
+            --argjson issueNumber "$ISSUE_NUMBER" \
+            --arg title "$ISSUE_TITLE" \
+            --arg body "$ISSUE_BODY" \
+            --arg author "$ISSUE_AUTHOR" \
+            '{event_type: "public-issue", client_payload: {kind: $kind, issueNumber: $issueNumber, title: $title, body: $body, author: $author}}' \
+          | gh api "repos/$BOT_REPO/dispatches" --input -
